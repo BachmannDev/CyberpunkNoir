@@ -129,9 +129,18 @@ MonoBehaviour:
   posY: 0
   selected: 0
   isBlocked: 0
+  isBlockedByObject: 0
+  isSlowed: 0
   objectOnCell: {fileID: 0}
+  characterOnCell: {fileID: 0}
   wallLayer:
     serializedVersion: 2
     m_Bits: 128
+  halfWallLayer:
+    serializedVersion: 2
+    m_Bits: 256
   defaultMaterial: {fileID: 2100000, guid: def7c7d856e1571b791f2189e968c791, type: 2}
   selectedMaterial: {fileID: 2100000, guid: 50405509a346ca29889813a25e38075e, type: 2}
+  cellInfo: {fileID: 0}
+  cellName: {fileID: 0}
+  cellObjectText: {fileID: 0}

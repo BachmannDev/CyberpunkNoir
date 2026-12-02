@@ -5,12 +5,15 @@ public class cameraMovement : MonoBehaviour
 {   
     public InputAction moveAction;
     public float moveSpeed;
+    [SerializeField] private float rotationSpeed = 180f;
 
     private InputManager inputManager;
+    private Quaternion targetRotation;
 
     void Awake()
     {
         inputManager = FindAnyObjectByType<InputManager>();
+        targetRotation = transform.rotation;
     }
 
     void OnEnable()
@@ -32,16 +35,19 @@ public class cameraMovement : MonoBehaviour
 
         transform.Translate(moveDirection * moveSpeed * Time.deltaTime, Space.Self);
 
-        if (Keyboard.current.qKey.wasPressedThisFrame && !inputManager.isCameraFocused)
+        if (inputManager != null && !inputManager.isCameraFocused)
+        {
+            if (Keyboard.current.qKey.wasPressedThisFrame)
             {
-                // Rotate 90 degrees counter-clockwise (left) around the Z axis
-                transform.Rotate(0f, 90f, 0f, Space.World);
+                targetRotation = Quaternion.AngleAxis(90f, Vector3.up) * targetRotation;
             }
 
-        if (Keyboard.current.eKey.wasPressedThisFrame && !inputManager.isCameraFocused)
+            if (Keyboard.current.eKey.wasPressedThisFrame)
             {
-                // Rotate 90 degrees clockwise (right) around the Z axis
-                transform.Rotate(0f, -90f, 0f, Space.World);
+                targetRotation = Quaternion.AngleAxis(-90f, Vector3.up) * targetRotation;
             }
+        }
+
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRotation, rotationSpeed * Time.deltaTime);
     }
 }

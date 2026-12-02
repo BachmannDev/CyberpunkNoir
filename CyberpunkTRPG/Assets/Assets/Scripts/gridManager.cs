@@ -1,4 +1,5 @@
 using UnityEngine;
+using TMPro;
 
 public class gridManager : MonoBehaviour
 {
@@ -13,6 +14,9 @@ public class gridManager : MonoBehaviour
 
     //prefab for the grid cell
     [SerializeField] private GameObject cellPrefab;
+    [SerializeField] private GameObject cellInfo;
+    [SerializeField] private TMP_Text cellName;
+    [SerializeField] private TMP_Text cellObject;
 
     //2D grid array
     private GameObject[,] grid;
@@ -41,16 +45,30 @@ public class gridManager : MonoBehaviour
             return;
         }
 
+        cellInfo.SetActive(false);
+
         //create the grid
-        for (int y = 0; y < width; y++)
+        for (int y = 0; y < height; y++)
         {
-            for (int x = 0; x < height; x++)
+            for (int x = 0; x < width; x++)
             {
                 grid[x,y] = Instantiate(cellPrefab, new Vector3 (x * size, 0, y * size), Quaternion.identity);
-                grid[x,y].GetComponent<cell>().SetPos(x,y);
+                cell gridCell = grid[x,y].GetComponent<cell>();
+                gridCell.SetPos(x,y);
+                gridCell.SetCellInfoUI(cellInfo, cellName, cellObject);
                 grid[x,y].transform.parent = transform;
                 grid[x,y].gameObject.name = "grid" + x.ToString() + " " + y.ToString();
             }
         }
+    }
+
+    public GameObject GetCell(int x, int y)
+    {
+        if (x < 0 || x >= width || y < 0 || y >= height)
+        {
+            return null;
+        }
+
+        return grid[x,y];
     }
 }

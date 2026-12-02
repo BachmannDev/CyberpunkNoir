@@ -11,16 +11,35 @@ public class objectScript : MonoBehaviour
 
     public Vector3 cameraOffset = new Vector3(0, 0, 0);
 
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
+    public bool blocksMovement;
+
+    // finds the postion of the object on the grid and sets it as the object on the cell it's on
     void Start()
     {
         gameGrid = FindAnyObjectByType<gridManager>();
 
-        posX = transform.position.x / gameGrid.size;
-        posY = transform.position.z / gameGrid.size;
+        if (gameGrid == null || gameGrid.size <= 0)
+        {
+            Debug.LogError("Character could not find a valid grid.", this);
+            return;
+        }
 
-        Cell = GameObject.Find("grid" + posX.ToString() + " " + posY.ToString()).GetComponent<cell>();
+        int posX = Mathf.RoundToInt(transform.position.x / gameGrid.size);
+        int posY = Mathf.RoundToInt(transform.position.z / gameGrid.size);
+        GameObject cellObject = gameGrid.GetCell(posX, posY);
+        if (cellObject == null)
+        {
+            Debug.LogError("Character is outside the grid.", this);
+            return;
+        }
+
+        Cell = cellObject.GetComponent<cell>();
         Cell.SetObject(this.gameObject);
+
+        if (blocksMovement)
+        {
+            Cell.isBlockedByObject = true;
+        }
     }
 
     // Update is called once per frame
