@@ -7,9 +7,10 @@ public class InputManager : MonoBehaviour
 {
     //references to other scripts and layers
     gridManager gameGrid;
-    objectScript gameObjectScript;
     pathfinding gamePathfinding;
-    private CharacterScript selectedCharacter;
+    private CharacterScript playerCharacter;
+    private bool playerSelected;
+    private objectScript focusedObjectScript;
     [SerializeField] private LayerMask cellLayer;
 
     //cell variables needed to keep track of the current and previous cell selected
@@ -29,7 +30,6 @@ public class InputManager : MonoBehaviour
     {
         cam = Camera.main;
         gameGrid = FindAnyObjectByType<gridManager>();
-        gameObjectScript = FindAnyObjectByType<objectScript>();
         gamePathfinding = FindAnyObjectByType<pathfinding>();
         if (gamePathfinding == null && gameGrid != null)
         {
@@ -43,55 +43,35 @@ public class InputManager : MonoBehaviour
     {
         if (cameraFocusCoroutine == null)
         {
-            //deselects the cell and character on escape key press
-            if (Keyboard.current.escapeKey.wasPressedThisFrame)
-            {
-                //if camera is focused it will only zoom out and not deslect cell and character
-                if (isCameraFocused)
-                {
-                    ZoomOut();
-                }
-                else
-                {
-                    DeselectCell();
-                    if (selectedCharacter != null)
-                    {
-                        selectedCharacter.DeselectCharacter();
-                        selectedCharacter = null;
-                    }
-                }
-            }
-
             //checks if the mouse is hovering over a grid cell, and if so, selects it on left click and focuses the camera on right click
             cell mouseIsHovering = MouseHoveringCell();
 
-            if (gamePathfinding != null)
+            if (gamePathfinding != null && playerSelected && playerCharacter != null)
             {
-                gamePathfinding.UpdatePathPreview(selectedCharacter, mouseIsHovering, isCameraFocused);
+                gamePathfinding.UpdatePathPreview(playerCharacter, mouseIsHovering, isCameraFocused);
+            }
+
+
+            //esc
+            if (Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                HandleEsc();
+            }
+
+            
+            if (isCameraFocused) return;
+            //left click
+            if (Mouse.current.leftButton.wasPressedThisFrame)
+            {
+                HandleLeftClick(mouseIsHovering);
             }
 
             if (mouseIsHovering != null) 
             {
-                //selecting the hovered grid cell on left mouse click
-                if (isCameraFocused) return;
-                if (Mouse.current.leftButton.wasPressedThisFrame) 
-                {
-                    HandleLeftClick(mouseIsHovering);
-                }
-
+                //right click
                 if (Mouse.current.rightButton.wasPressedThisFrame) 
                 {
-                    SelectCellOnClick(mouseIsHovering);
-                    //focusing the camera on the object on the hovered grid cell on right mouse click
-                    if (currentCell.objectOnCell != null)
-                    {
-                        focusObject();
-                    }
-                    // Moves a character to selected cell if a Character is selected and the cell isn't blocked
-                    else if (selectedCharacter != null)
-                    {
-                        selectedCharacter.MoveTo(mouseIsHovering);
-                    }
+                    HandleRightClick(mouseIsHovering);
                 }
             }
         }
@@ -104,23 +84,87 @@ public class InputManager : MonoBehaviour
         }
     }
 
+    private void HandleEsc()
+    {
+        Movement playerMovement = playerSelected && playerCharacter != null
+            ? playerCharacter.GetComponent<Movement>()
+            : null;
+
+        //if camera is focused it will only zoom out and not deslect cell and character
+        if (isCameraFocused)
+        {
+            ZoomOut();
+        }
+        else if (playerMovement != null && playerMovement.IsMoving)
+        {
+            CancelFocusedObjectAction();
+            playerMovement.RequestStopAfterNextCell();
+        }
+        else
+        {
+            DeselectCell();
+            if (playerSelected && playerCharacter != null)
+            {
+                playerCharacter.DeselectCharacter();
+                playerSelected = false;
+                gamePathfinding.HidePathPreview();
+            }
+        }
+    }
+
+    private void HandleRightClick(cell mouseIsHovering) 
+    {
+        SelectCellOnClick(mouseIsHovering);
+        //focusing the camera on the object on the hovered grid cell on right mouse click
+        if (currentCell.objectOnCell != null)
+        {
+            focusObject();
+        }
+        // Moves a character to selected cell if a Character is selected and the cell isn't blocked
+        else if (playerSelected && playerCharacter != null)
+        {
+            if (playerCharacter.MoveTo(mouseIsHovering))
+            {
+                CancelFocusedObjectAction();
+            }
+        }
+    }
+
     private void HandleLeftClick(cell mouseIsHovering)
     {
-        // Selects the character on the cell if there is one, deselects other characters that were selected
-        if (mouseIsHovering.characterOnCell != null)
+        SelectCharacter();
+
+        if (mouseIsHovering != null)
         {
-            CharacterScript clickedCharacter = mouseIsHovering.characterOnCell.GetComponent<CharacterScript>();
-            if (selectedCharacter != null && selectedCharacter != clickedCharacter)
-            {
-                selectedCharacter.DeselectCharacter();
-            }
-
-            selectedCharacter = clickedCharacter;
             SelectCellOnClick(mouseIsHovering);
-            return;
         }
+    }
 
-        SelectCellOnClick(mouseIsHovering);
+    private void CancelFocusedObjectAction()
+    {
+        if (focusedObjectScript != null)
+        {
+            focusedObjectScript.CancelPendingAction();
+            focusedObjectScript = null;
+        }
+    }
+
+    private void SelectCharacter() 
+    {
+        Ray ray = cam.ScreenPointToRay(Mouse.current.position.ReadValue());
+        int playerLayer = LayerMask.NameToLayer("Player");
+        if (playerLayer >= 0 && Physics.Raycast(ray, out RaycastHit hit, 100f, 1 << playerLayer))
+        {
+            CharacterScript clickedCharacter = hit.collider.GetComponentInParent<CharacterScript>();
+            if (clickedCharacter != null)
+            {
+                playerCharacter = clickedCharacter;
+                playerSelected = true;
+                playerCharacter.CharacterSelected();
+                DeselectCell();
+                return;
+            }
+        }
     }
 
     //selects the grid cell that the mouse is hovering over, and deselects the previously selected cell. called in Update
@@ -172,9 +216,15 @@ public class InputManager : MonoBehaviour
         }
 
         //gets the objectScript of the object on the currently selected grid cell, and uses its cameraOffset to determine where to move the camera to (written with help of AI)
-        objectScript focusedObject = currentCell.objectOnCell.GetComponent<objectScript>();
-        Vector3 cameraOffset = focusedObject != null
-            ? focusedObject.cameraOffset
+        objectScript nextFocusedObject = currentCell.objectOnCell.GetComponent<objectScript>();
+        if (focusedObjectScript != nextFocusedObject)
+        {
+            CancelFocusedObjectAction();
+            focusedObjectScript = nextFocusedObject;
+        }
+
+        Vector3 cameraOffset = focusedObjectScript != null
+            ? focusedObjectScript.cameraOffset
             : Vector3.zero;
 
         Vector3 targetPosition = currentCell.objectOnCell.transform.position
@@ -187,26 +237,38 @@ public class InputManager : MonoBehaviour
 
         //starts the camera movement coroutine
         cameraFocusCoroutine = StartCoroutine(MoveCameraToPosition(targetPosition));
+
+        if (focusedObjectScript != null)
+        {
+            focusedObjectScript.SetObjectUIRotation();
+            focusedObjectScript.objectUI.SetActive(true);
+        }
     }
 
     //zooms out the camera from an object is called on esc in update
-    private void ZoomOut() 
+    public void ZoomOut() 
     {
+        if (focusedObjectScript != null && focusedObjectScript.objectUI != null)
+        {
+            focusedObjectScript.objectUI.SetActive(false);
+        }
+
+        if (!isCameraFocused && cameraFocusCoroutine == null)
+        {
+            return;
+        }
+
         //stops the camera corutine if it is not null so a new one can start
         if (cameraFocusCoroutine != null)
         {
             StopCoroutine(cameraFocusCoroutine);
         }
 
-        cameraFocusCoroutine = StartCoroutine(MoveCameraToPosition(prevCameraPosition));
-
-        //reenables camera movement
-        isCameraFocused = false;
-        cameraRig.GetComponent<cameraMovement>().moveAction.Enable();
+        cameraFocusCoroutine = StartCoroutine(MoveCameraToPosition(prevCameraPosition, true));
     }
 
     //coruotine which moves the camera to the target position over time, called in focusObject (written with help of AI)
-    private IEnumerator MoveCameraToPosition(Vector3 targetPosition)
+    private IEnumerator MoveCameraToPosition(Vector3 targetPosition, bool returningFromFocus = false)
     {
         isCameraFocused = true;
 
@@ -223,6 +285,11 @@ public class InputManager : MonoBehaviour
 
         cam.transform.position = targetPosition;
         cameraFocusCoroutine = null;
+        if (returningFromFocus)
+        {
+            isCameraFocused = false;
+            cameraRig.GetComponent<cameraMovement>().moveAction.Enable();
+        }
     }
 
     //a raycast checking what gridcell is being hovered on by the mouse

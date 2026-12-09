@@ -62,11 +62,6 @@ public class cell : MonoBehaviour
         {
             selected = true;
             this.GetComponent<MeshRenderer>().material = selectedMaterial;
-
-            if (characterOnCell != null) 
-            {
-                characterOnCell.GetComponent<CharacterScript>().CharacterSelected();
-            }
         }
         else 
         {
@@ -79,10 +74,6 @@ public class cell : MonoBehaviour
     public void SetObject(GameObject cellObject) 
     {
         objectOnCell = cellObject;
-    }
-    public void RemoveObject() 
-    {
-        objectOnCell = null;
     }
 
     //set the character as the character on the cell, run initally on start in characterScript, but will be run whenever a character changes cell
@@ -113,18 +104,26 @@ public class cell : MonoBehaviour
 
         cellName.text = "X: " + posX.ToString() + " y: " + posY.ToString();
 
-        switch (cellType)
+        if (!objectOnCell) 
         {
-            case "wall":
-                cellObjectText.text = "wall";
-                break;
-            case "halfwall":
-                cellObjectText.text = "vaultable";
-                break;
-            default:
-                cellObjectText.text = "";
-                break;
+            switch (cellType)
+            {
+                case "wall":
+                    cellObjectText.text = "wall";
+                    break;
+                case "halfwall":
+                    cellObjectText.text = "vaultable";
+                    break;
+                default:
+                    cellObjectText.text = "";
+                    break;
+            }
         }
+        else 
+        {
+            cellObjectText.text = objectOnCell.name;
+        }
+        
     }
 
     public void HideCellInfo()

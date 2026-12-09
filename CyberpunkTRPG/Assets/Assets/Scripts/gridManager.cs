@@ -27,12 +27,6 @@ public class gridManager : MonoBehaviour
         CreateGrid();
     }
 
-    // Update is called once per frame
-    void Update()
-    {
-
-    }
-
     private void CreateGrid()
     {
         //initialize the grid array
@@ -70,5 +64,19 @@ public class gridManager : MonoBehaviour
         }
 
         return grid[x,y];
+    }
+
+    public cell GetCellAtPosition(Vector3 position)
+    {
+        if (size <= 0)
+        {
+            return null;
+        }
+
+        GameObject cellObject = GetCell(
+            Mathf.RoundToInt(position.x / size),
+            Mathf.RoundToInt(position.z / size)
+        );
+        return cellObject != null ? cellObject.GetComponent<cell>() : null;
     }
 }

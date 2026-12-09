@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 
 public class cameraMovement : MonoBehaviour
 {   
+
     public InputAction moveAction;
     public float moveSpeed;
     [SerializeField] private float rotationSpeed = 180f;

@@ -15,6 +15,11 @@ public class Movement : MonoBehaviour
     private bool hasOriginalColliderDimensions;
     private bool hasHeightOffset;
     private float characterHeightOffset;
+    private cell currentCell;
+    private pathfinding pathfinder;
+    private bool stopAfterNextCell;
+    private Queue<cell> replacementPath;
+    private bool hasReplacementPath;
 
     private void Awake()
     {
@@ -47,12 +52,79 @@ public class Movement : MonoBehaviour
     }
 
     public bool IsMoving { get; private set; }
+    public cell CurrentCell => currentCell;
+    public cell TargetCell { get; private set; }
 
-    public bool FollowPath(List<cell> path, CharacterScript character)
+    public void SetCurrentCell(cell nextCell)
     {
-        if (IsMoving || path == null)
+        if (currentCell != null && currentCell != nextCell)
+        {
+            currentCell.RemoveCharacter();
+        }
+
+        currentCell = nextCell;
+        if (currentCell != null)
+        {
+            currentCell.SetCharacter(gameObject);
+        }
+    }
+
+    public void RequestStopAfterNextCell()
+    {
+        if (IsMoving)
+        {
+            replacementPath = null;
+            hasReplacementPath = false;
+            stopAfterNextCell = true;
+        }
+    }
+
+    public bool ReplaceRemainingPath(List<cell> path)
+    {
+        if (!IsMoving || path == null)
         {
             return false;
+        }
+
+        replacementPath = new Queue<cell>(path);
+        hasReplacementPath = true;
+        stopAfterNextCell = false;
+        return true;
+    }
+
+    public bool MoveTo(cell destination)
+    {
+        if (currentCell == null || destination == null)
+        {
+            return false;
+        }
+
+        if (pathfinder == null)
+        {
+            pathfinder = FindAnyObjectByType<pathfinding>();
+        }
+
+        if (pathfinder == null)
+        {
+            Debug.LogError("No pathfinding component is available.", this);
+            return false;
+        }
+
+        cell startCell = IsMoving ? TargetCell : currentCell;
+        if (startCell == null)
+        {
+            return false;
+        }
+
+        List<cell> path = pathfinder.FindPath(startCell, destination, gameObject);
+        if (path == null)
+        {
+            return false;
+        }
+
+        if (IsMoving)
+        {
+            return ReplaceRemainingPath(path);
         }
 
         if (path.Count == 0)
@@ -60,14 +132,16 @@ public class Movement : MonoBehaviour
             return true;
         }
 
-        StartCoroutine(MoveAlongPath(path, character));
+        stopAfterNextCell = false;
+        replacementPath = null;
+        hasReplacementPath = false;
+        StartCoroutine(MoveAlongPath(path));
         return true;
     }
 
-    private IEnumerator MoveAlongPath(List<cell> path, CharacterScript character)
+    private IEnumerator MoveAlongPath(List<cell> path)
     {
         IsMoving = true;
-        cell currentCell = character.CurrentCell;
         if (!hasHeightOffset)
         {
             characterHeightOffset = transform.position.y - currentCell.transform.position.y;
@@ -76,8 +150,11 @@ public class Movement : MonoBehaviour
 
         SetHalfWallCollider(currentCell.isSlowing);
 
-        foreach (cell nextCell in path)
+        Queue<cell> remainingPath = new Queue<cell>(path);
+        while (remainingPath.Count > 0)
         {
+            cell nextCell = remainingPath.Dequeue();
+            TargetCell = nextCell;
             bool crossingSlowCell = currentCell.isSlowing || nextCell.isSlowing;
             SetHalfWallCollider(crossingSlowCell);
 
@@ -95,11 +172,26 @@ public class Movement : MonoBehaviour
             }
 
             transform.position = targetPosition;
-            character.SetCurrentCell(nextCell);
-            currentCell = nextCell;
+            SetCurrentCell(nextCell);
             SetHalfWallCollider(currentCell.isSlowing);
+
+            if (hasReplacementPath)
+            {
+                remainingPath = replacementPath;
+                replacementPath = null;
+                hasReplacementPath = false;
+            }
+
+            if (stopAfterNextCell && !currentCell.isSlowing)
+            {
+                break;
+            }
         }
 
+        TargetCell = null;
+        replacementPath = null;
+        hasReplacementPath = false;
+        stopAfterNextCell = false;
         IsMoving = false;
     }
 

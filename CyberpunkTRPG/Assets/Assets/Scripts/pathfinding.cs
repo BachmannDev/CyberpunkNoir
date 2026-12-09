@@ -56,25 +56,36 @@ public class pathfinding : MonoBehaviour
         }
 
         Movement characterMovement = selectedCharacter.GetComponent<Movement>();
-        cell startCell = selectedCharacter.CurrentCell;
-        if (startCell == null || (characterMovement != null && characterMovement.IsMoving))
+        bool isMoving = characterMovement != null && characterMovement.IsMoving;
+        cell startCell = isMoving ? characterMovement.TargetCell : selectedCharacter.CurrentCell;
+        if (startCell == null)
         {
             HidePathPreview();
             return;
         }
 
         List<cell> route = FindPath(startCell, hoveredCell, selectedCharacter.gameObject);
-        if (route == null || route.Count == 0)
+        if (route == null || (route.Count == 0 && !isMoving))
         {
             HidePathPreview();
             return;
         }
 
-        pathPreview.positionCount = route.Count + 1;
-        pathPreview.SetPosition(0, GetPreviewPoint(startCell));
+        int routeStartIndex = isMoving ? 2 : 1;
+        pathPreview.positionCount = route.Count + routeStartIndex;
+        if (isMoving)
+        {
+            pathPreview.SetPosition(0, selectedCharacter.transform.position + Vector3.up * 0.08f);
+            pathPreview.SetPosition(1, GetPreviewPoint(startCell));
+        }
+        else
+        {
+            pathPreview.SetPosition(0, GetPreviewPoint(startCell));
+        }
+
         for (int i = 0; i < route.Count; i++)
         {
-            pathPreview.SetPosition(i + 1, GetPreviewPoint(route[i]));
+            pathPreview.SetPosition(i + routeStartIndex, GetPreviewPoint(route[i]));
         }
 
         pathPreview.enabled = true;
@@ -100,19 +111,70 @@ public class pathfinding : MonoBehaviour
             return null;
         }
 
-        int startX = Mathf.RoundToInt(startPos.x / gameGrid.size);
-        int startY = Mathf.RoundToInt(startPos.z / gameGrid.size);
-        int targetX = Mathf.RoundToInt(targetPos.x / gameGrid.size);
-        int targetY = Mathf.RoundToInt(targetPos.z / gameGrid.size);
-
-        GameObject startObject = gameGrid.GetCell(startX, startY);
-        GameObject targetObject = gameGrid.GetCell(targetX, targetY);
-        if (startObject == null || targetObject == null)
+        cell startCell = gameGrid.GetCellAtPosition(startPos);
+        cell targetCell = gameGrid.GetCellAtPosition(targetPos);
+        if (startCell == null || targetCell == null)
         {
             return null;
         }
 
-        return FindPath(startObject.GetComponent<cell>(), targetObject.GetComponent<cell>(), movingCharacter);
+        return FindPath(startCell, targetCell, movingCharacter);
+    }
+
+    public cell FindNearestAdjacentCell(GameObject targetObject, CharacterScript player)
+    {
+        if (targetObject == null || player == null || player.CurrentCell == null)
+        {
+            return null;
+        }
+
+        if (gameGrid == null)
+        {
+            gameGrid = FindAnyObjectByType<gridManager>();
+        }
+
+        cell objectCell = gameGrid != null ? gameGrid.GetCellAtPosition(targetObject.transform.position) : null;
+        cell playerCell = player.CurrentCell;
+        if (objectCell == null)
+        {
+            return null;
+        }
+
+        cell nearestCell = null;
+        float shortestPathCost = float.PositiveInfinity;
+        foreach (Vector2Int offset in NeighborOffsets)
+        {
+            GameObject neighborObject = gameGrid.GetCell(objectCell.posX + offset.x, objectCell.posY + offset.y);
+            cell neighborCell = neighborObject != null ? neighborObject.GetComponent<cell>() : null;
+            List<cell> route = FindPath(playerCell, neighborCell, player.gameObject);
+            if (route == null)
+            {
+                continue;
+            }
+
+            float pathCost = GetPathCost(playerCell, route);
+            if (pathCost < shortestPathCost)
+            {
+                shortestPathCost = pathCost;
+                nearestCell = neighborCell;
+            }
+        }
+
+        return nearestCell;
+    }
+
+    private float GetPathCost(cell startCell, List<cell> route)
+    {
+        float cost = 0f;
+        cell previousCell = startCell;
+        foreach (cell routeCell in route)
+        {
+            bool diagonal = previousCell.posX != routeCell.posX && previousCell.posY != routeCell.posY;
+            cost += diagonal ? 1.41421356f : 1f;
+            previousCell = routeCell;
+        }
+
+        return cost;
     }
 
     public List<cell> FindPath(cell startCell, cell targetCell, GameObject movingCharacter = null)
@@ -123,7 +185,7 @@ public class pathfinding : MonoBehaviour
         }
 
         if (gameGrid == null || startCell == null || targetCell == null ||
-            targetCell.isBlocked || targetCell.isBlockedByObject)
+            targetCell.isBlocked || targetCell.isBlockedByObject || targetCell.isSlowing)
         {
             return null;
         }
@@ -133,15 +195,16 @@ public class pathfinding : MonoBehaviour
             return new List<cell>();
         }
 
-        var openSet = new List<cell> { startCell };
-        var closedSet = new HashSet<cell>();
-        var cameFrom = new Dictionary<cell, cell>();
-        var gScore = new Dictionary<cell, float> { [startCell] = 0f };
-        var fScore = new Dictionary<cell, float> { [startCell] = Heuristic(startCell, targetCell) };
+        var startState = new PathState(startCell, startCell.isSlowing, Vector2Int.zero);
+        var openSet = new List<PathState> { startState };
+        var closedSet = new HashSet<PathState>();
+        var cameFrom = new Dictionary<PathState, PathState>();
+        var gScore = new Dictionary<PathState, float> { [startState] = 0f };
+        var fScore = new Dictionary<PathState, float> { [startState] = Heuristic(startCell, targetCell) };
 
         while (openSet.Count > 0)
         {
-            cell current = openSet[0];
+            PathState current = openSet[0];
             for (int i = 1; i < openSet.Count; i++)
             {
                 if (fScore[openSet[i]] < fScore[current])
@@ -150,9 +213,9 @@ public class pathfinding : MonoBehaviour
                 }
             }
 
-            if (current == targetCell)
+            if (current.Tile == targetCell)
             {
-                return ReconstructPath(cameFrom, startCell, targetCell);
+                return ReconstructPath(cameFrom, startState, current);
             }
 
             openSet.Remove(current);
@@ -160,37 +223,51 @@ public class pathfinding : MonoBehaviour
 
             foreach (Vector2Int offset in NeighborOffsets)
             {
-                GameObject neighborObject = gameGrid.GetCell(current.posX + offset.x, current.posY + offset.y);
+                bool diagonal = offset.x != 0 && offset.y != 0;
+                GameObject neighborObject = gameGrid.GetCell(current.Tile.posX + offset.x, current.Tile.posY + offset.y);
                 if (neighborObject == null)
                 {
                     continue;
                 }
 
                 cell neighbor = neighborObject.GetComponent<cell>();
-                if (neighbor == null || closedSet.Contains(neighbor) || !CanEnter(neighbor, movingCharacter))
+                if (neighbor == null || !CanEnter(neighbor, movingCharacter) ||
+                    (current.HasUsedHalfWall && neighbor.isSlowing) ||
+                    ((current.Tile.isSlowing || neighbor.isSlowing) && diagonal) ||
+                    (current.Tile.isSlowing && current.HalfWallDirection != Vector2Int.zero &&
+                        offset != current.HalfWallDirection))
                 {
                     continue;
                 }
 
-                bool diagonal = offset.x != 0 && offset.y != 0;
-                if (diagonal && !CanMoveDiagonally(current, offset, movingCharacter))
+                Vector2Int halfWallDirection = neighbor.isSlowing ? offset : Vector2Int.zero;
+                var nextState = new PathState(
+                    neighbor,
+                    current.HasUsedHalfWall || neighbor.isSlowing,
+                    halfWallDirection);
+                if (closedSet.Contains(nextState))
+                {
+                    continue;
+                }
+
+                if (diagonal && !CanMoveDiagonally(current.Tile, offset, movingCharacter))
                 {
                     continue;
                 }
 
                 float stepCost = diagonal ? 1.41421356f : 1f;
                 float tentativeGScore = gScore[current] + stepCost;
-                if (gScore.TryGetValue(neighbor, out float knownGScore) && tentativeGScore >= knownGScore)
+                if (gScore.TryGetValue(nextState, out float knownGScore) && tentativeGScore >= knownGScore)
                 {
                     continue;
                 }
 
-                cameFrom[neighbor] = current;
-                gScore[neighbor] = tentativeGScore;
-                fScore[neighbor] = tentativeGScore + Heuristic(neighbor, targetCell);
-                if (!openSet.Contains(neighbor))
+                cameFrom[nextState] = current;
+                gScore[nextState] = tentativeGScore;
+                fScore[nextState] = tentativeGScore + Heuristic(neighbor, targetCell);
+                if (!openSet.Contains(nextState))
                 {
-                    openSet.Add(neighbor);
+                    openSet.Add(nextState);
                 }
             }
         }
@@ -227,21 +304,61 @@ public class pathfinding : MonoBehaviour
         return diagonalSteps * 1.41421356f + straightSteps;
     }
 
-    private List<cell> ReconstructPath(Dictionary<cell, cell> cameFrom, cell startCell, cell targetCell)
+    private List<cell> ReconstructPath(
+        Dictionary<PathState, PathState> cameFrom,
+        PathState startState,
+        PathState targetState)
     {
         var path = new List<cell>();
-        cell current = targetCell;
+        PathState current = targetState;
 
-        while (current != startCell)
+        while (!current.Equals(startState))
         {
-            path.Add(current);
-            if (!cameFrom.TryGetValue(current, out current))
+            path.Add(current.Tile);
+            if (!cameFrom.TryGetValue(current, out PathState previous))
             {
                 return null;
             }
+
+            current = previous;
         }
 
         path.Reverse();
         return path;
+    }
+
+    private readonly struct PathState : System.IEquatable<PathState>
+    {
+        public readonly cell Tile;
+        public readonly bool HasUsedHalfWall;
+        public readonly Vector2Int HalfWallDirection;
+
+        public PathState(cell tile, bool hasUsedHalfWall, Vector2Int halfWallDirection)
+        {
+            Tile = tile;
+            HasUsedHalfWall = hasUsedHalfWall;
+            HalfWallDirection = halfWallDirection;
+        }
+
+        public bool Equals(PathState other)
+        {
+            return Tile == other.Tile && HasUsedHalfWall == other.HasUsedHalfWall &&
+                HalfWallDirection == other.HalfWallDirection;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is PathState other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int tileHash = Tile != null ? Tile.GetHashCode() : 0;
+                int stateHash = (tileHash * 397) ^ (HasUsedHalfWall ? 1 : 0);
+                return (stateHash * 397) ^ HalfWallDirection.GetHashCode();
+            }
+        }
     }
 }
