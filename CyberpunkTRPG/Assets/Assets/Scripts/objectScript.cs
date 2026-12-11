@@ -5,11 +5,7 @@ using UnityEngine.UI;
 
 public class objectScript : MonoBehaviour
 {
-    gridManager gameGrid;
-    pathfinding pathfinding;
     InputManager inputManager;
-
-    private cell Cell;
 
     public Vector3 cameraOffset = new Vector3(0, 0, 0);
 
@@ -19,56 +15,19 @@ public class objectScript : MonoBehaviour
     public string objectType;
     private string[] objectActions;
 
-    private GameObject playerCharacter;
-
-    [SerializeField] private cameraMovement camRig;
-
-    public bool blocksMovement;
+    //camera variables
+    private Camera cam;
+    private Vector3 prevCameraPosition;
+    public bool isCameraFocused;
 
     // finds the postion of the object on the grid and sets it as the object on the cell it's on
     void Start()
     {
-        pathfinding = FindAnyObjectByType<pathfinding>();
+        cam = Camera.main;
+
         inputManager = FindAnyObjectByType<InputManager>();
-        SetInfo();
 
         SetUIActions();
-    }
-
-    private void SetInfo() 
-    {
-        gameGrid = FindAnyObjectByType<gridManager>();
-        camRig = FindAnyObjectByType<cameraMovement>();
-
-        if (gameGrid == null || gameGrid.size <= 0)
-        {
-            Debug.LogError("Character could not find a valid grid.", this);
-            return;
-        }
-
-        Cell = gameGrid.GetCellAtPosition(transform.position);
-        if (Cell == null)
-        {
-            Debug.LogError("Character is outside the grid.", this);
-            return;
-        }
-
-        Cell.SetObject(this.gameObject);
-
-        if (blocksMovement)
-        {
-            Cell.isBlockedByObject = true;
-        }
-
-        int playerLayer = LayerMask.NameToLayer("Player");
-        foreach (CharacterScript character in Object.FindObjectsByType<CharacterScript>())
-        {
-            if (character.gameObject.layer == playerLayer)
-            {
-                playerCharacter = character.gameObject;
-                break;
-            }
-        }
     }
 
     private void SetUIActions() 
@@ -76,7 +35,7 @@ public class objectScript : MonoBehaviour
         switch (objectType)
         {
             default:
-                objectActions = new string[] {"Move", "Pick Up" };
+                objectActions = new string[] {"Destroy", "Pick Up" };
                 break;
         }
 
@@ -90,8 +49,8 @@ public class objectScript : MonoBehaviour
 
             switch (action)
             {
-                case "Move":
-                    button.onClick.AddListener(() => MoveAdjacentTo());
+                case "Destroy":
+                    button.onClick.AddListener(() => Object.Destroy(this));
                     break;
                 case "Pick Up":
                     button.onClick.AddListener(() => StartCoroutine(PickUpObject()));
@@ -104,34 +63,8 @@ public class objectScript : MonoBehaviour
     }
 
     private IEnumerator PickUpObject() 
-    {;
-        if (!MoveAdjacentTo())
-        {
-            yield break;
-        }
-
-        Movement characterMovement = playerCharacter.GetComponent<Movement>();
-        while (characterMovement != null && characterMovement.IsMoving) yield return null;
-        gameGrid.GetCellAtPosition(transform.position).SetObject(null);
-        Object.Destroy(gameObject);
-        Debug.Log("picked up " + gameObject.name);
-    }
-
-    private bool MoveAdjacentTo()
     {
-        if (playerCharacter == null || pathfinding == null || inputManager == null)
-        {
-            return false;
-        }
-
-        cell destination = pathfinding.FindNearestAdjacentCell(gameObject, playerCharacter.GetComponent<CharacterScript>());
-        if (destination == null)
-        {
-            return false;
-        }
-
-        inputManager.ZoomOut();
-        return playerCharacter.GetComponent<CharacterScript>().MoveTo(destination);
+        yield break;
     }
 
     public void CancelPendingAction()
@@ -143,7 +76,7 @@ public class objectScript : MonoBehaviour
     {
         if (objectUI != null)
         {
-            float rotationY = camRig.transform.eulerAngles.y;
+            float rotationY = Camera.main.transform.eulerAngles.y;
 
             objectUI.transform.rotation = Quaternion.Euler(55, rotationY, 0);
             
@@ -165,6 +98,35 @@ public class objectScript : MonoBehaviour
                     objectUI.transform.localPosition = new Vector3(0, 0, 0.5f);
                     break;
             }
+        }
+    }
+
+    public void CameraToObject(Vector3 target) 
+    {
+        StartCoroutine(MoveCameraToPosition(target));
+    }
+
+    //coruotine which moves the camera to the target position over time, called in focusObject
+    private IEnumerator MoveCameraToPosition(Vector3 targetPosition, bool returningFromFocus = false)
+    {
+        Debug.Log("move");
+        isCameraFocused = true;
+
+        while (Vector3.Distance(cam.transform.position, targetPosition) > 0.01f)
+        {
+            cam.transform.position = Vector3.MoveTowards(
+                cam.transform.position,
+                targetPosition,
+                20f * Time.deltaTime
+            );
+
+            yield return null;
+        }
+
+        cam.transform.position = targetPosition;
+        if (returningFromFocus)
+        {
+            isCameraFocused = false;
         }
     }
 }
